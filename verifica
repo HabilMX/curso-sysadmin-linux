@@ -2,11 +2,14 @@
 # verifica — revisa el ESTADO de tu servidor de práctica y te dice qué falta.
 # Corre en TU COMPUTADORA, no dentro de la máquina virtual. Uso:
 #
-#   bash verifica 00 tu-usuario
+#   bash verifica 00 tu-usuario     (lección 00)
+#   bash verifica 01 tu-usuario     (lección 01)
 #
-# Solo lee: no crea, no borra y no cambia nada, ni en tu computadora ni en la máquina
-# virtual. Para mirar adentro entra una vez por SSH (te pide tu contraseña) y lee dos
-# cosas: qué sistema es y si existe ~/prueba.txt.
+# Solo lee: no crea, no borra y no cambia tu configuración ni tus archivos, ni en tu
+# computadora ni en la máquina virtual (entrar por SSH y buscar un nombre sí quedan en
+# las bitácoras del servidor, como cualquier entrada). Para mirar adentro entra una vez por SSH (te pide tu contraseña) y lee, sin
+# sudo: en la 00, qué sistema es y si existe ~/prueba.txt; en la 01, la red (interfaz,
+# rutas, DNS, si se resuelve un nombre) y tu ~/mi-red.txt.
 # No califica tus predicciones ni tu repaso: esos los comparas tú con «Compara tus
 # respuestas» de la lección.
 #
@@ -17,6 +20,9 @@ VM="servidor"
 # El puerto lo fija la lección (2222). Solo la prueba automática del guion lo cambia,
 # para no chocar con una máquina virtual que esté corriendo de verdad.
 PUERTO="${VERIFICA_PUERTO_PRUEBA:-2222}"
+# El puerto entra a un comando: solo se acepta si es un número de puerto.
+case "${PUERTO}" in ''|*[!0-9]*) echo "El puerto de prueba no es un número: ${PUERTO}"; exit 2 ;; esac
+if [ "${PUERTO}" -lt 1 ] || [ "${PUERTO}" -gt 65535 ]; then echo "El puerto de prueba no es válido: ${PUERTO}"; exit 2; fi
 falta=0
 si() { echo "✅ ${1}"; }
 no() { echo "❌ ${1}"; falta=1; }
@@ -145,15 +151,167 @@ verifica_00() {
   fi
 }
 
+# --- Lección 01 ------------------------------------------------------------------
+# Lee un renglón «CLAVE resto» de lo que contestó la máquina virtual.
+renglon() { printf '%s\n' "${ADENTRO}" | sed -n "s/^${1} //p" | head -n 1; }
+# Lee un campo de la línea de la ruta default: «default via 10.0.2.2 dev enp0s8 proto static».
+campo_ruta() { printf '%s\n' "${1}" | awk -v k="${2}" '{for(i=1;i<NF;i++) if($i==k){print $(i+1); exit}}'; }
+
+verifica_01() {
+  local usuario="${1:-}" vbm estado cable snaps saludo ruta via dev proto ifaz ifaz_estado ifaz_ip dns mi_if mi_ip mi_puerta
+
+  if [ -z "${usuario}" ]; then
+    echo "Uso: bash verifica 01 tu-usuario   (el usuario que creaste en la lección 00, por ejemplo alumna)"
+    exit 2
+  fi
+
+  # --- La máquina virtual, vista desde tu computadora --------------------------------
+  if ! vbm=$(buscar_vboxmanage); then
+    no "No encontré VBoxManage. ¿Instalaste VirtualBox 7.2? Lección 00, paso 1"
+    echo; echo "Me detengo aquí: sin VBoxManage no puedo revisar lo demás."; exit 1
+  fi
+  if ! INFO=$("${vbm}" showvminfo "${VM}" --machinereadable 2>/dev/null | tr -d '\r'); then
+    no "No existe una máquina virtual llamada «${VM}» (medí: VBoxManage showvminfo ${VM}). Lección 00, paso 2"
+    echo; echo "Me detengo aquí: sin la máquina virtual no puedo revisar lo demás."; exit 1
+  fi
+  estado=$(valor VMState)
+  if [ "${estado}" = "running" ]; then
+    si "La máquina virtual está encendida (medí: VMState)"
+  else
+    no "La máquina virtual está «${estado:-?}», no encendida (medí: VMState). Arráncala con: ${vbm} startvm ${VM} --type gui"
+  fi
+  cable=$(valor cableconnected1)
+  if [ "${cable}" = "on" ]; then
+    si "El cable de red virtual está conectado (medí: cableconnected1)"
+  else
+    no "El cable de red virtual está desconectado (medí: cableconnected1). Conéctalo: ${vbm} controlvm ${VM} setlinkstate1 on"
+  fi
+  snaps=$(printf '%s\n' "${INFO}" | sed -n 's/^SnapshotName[-0-9]*="\(.*\)"$/\1/p')
+  if printf '%s\n' "${snaps}" | grep -qx 'antes-de-red'; then
+    si "Existe la instantánea «antes-de-red» (medí: las instantáneas de ${VM})"
+  else
+    no "No existe la instantánea «antes-de-red» (medí: las instantáneas de ${VM}). Tómala como en el paso 2"
+  fi
+
+  # --- La puerta de SSH ------------------------------------------------------------
+  saludo=""
+  if [ "${estado}" = "running" ] && [ "${cable}" = "on" ]; then
+    saludo=$("${BASH:-bash}" -c 'exec 3<>/dev/tcp/127.0.0.1/'"${PUERTO}"' && IFS= read -r -t 5 l <&3 && printf "%s" "$l"' 2>/dev/null)
+  fi
+  case "${saludo}" in
+    SSH-2.0-*) si "En 127.0.0.1:2222 contesta un servidor de SSH (medí: su saludo)" ;;
+    *) no "En 127.0.0.1:2222 no contesta un servidor de SSH (medí: abrí la conexión y esperé su saludo 5 segundos). Entra por la consola: si ip -br a no dice 10.0.2.15, mira «¿No te corre?» de la lección 01"
+       echo; echo "Me detengo aquí: sin SSH no puedo mirar adentro."; exit 1 ;;
+  esac
+  if ! ssh-keygen -F "[127.0.0.1]:${PUERTO}" >/dev/null 2>&1; then
+    no "Tu computadora todavía no conoce la huella de tu servidor (medí: ssh-keygen -F \"[127.0.0.1]:2222\"). Entra una vez a mano, contesta yes, sal con exit y vuelve a correr el verifica"
+    return
+  fi
+
+  # --- Adentro: la red, leída sin sudo ---------------------------------------------
+  echo
+  echo "Ahora entro una vez por SSH para leer la red. Escribe la contraseña de ${usuario}:"
+  ADENTRO=$(ssh -o ConnectTimeout=5 -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -p "${PUERTO}" "${usuario}@127.0.0.1" '
+    r=$(ip -4 route show default | head -n 1)
+    i=$(printf "%s\n" "$r" | awk '"'"'{for(n=1;n<NF;n++) if($n=="dev"){print $(n+1); exit}}'"'"')
+    [ -n "$i" ] || i=$(tr -d "\r" < ~/mi-red.txt 2>/dev/null | awk '"'"'tolower($1)=="interfaz"{print $2; exit}'"'"')
+    echo "ENTRE si"
+    echo "RUTA $r"
+    echo "IFAZ $(ip -br -4 a show dev "$i" 2>/dev/null)"
+    echo "DNS $(resolvectl dns "$i" 2>/dev/null)"
+    if getent hosts ubuntu.com >/dev/null 2>&1; then echo "NOMBRE si"; else echo "NOMBRE no"; fi
+    if [ -r ~/mi-red.txt ]; then echo "MIRED si"; tr -d "\r" < ~/mi-red.txt | sed "s/^/MI /"; else echo "MIRED no"; fi
+  ' 2>&1 | tr -d '\r')
+  if [ "$(renglon ENTRE)" != "si" ]; then
+    if printf '%s\n' "${ADENTRO}" | grep -q 'IDENTIFICATION HAS CHANGED'; then
+      no "SSH no te dejó entrar porque la huella del servidor cambió (medí: el aviso de ssh). Mira «¿No te corre?» de la lección 00"
+    else
+      no "No pude entrar por SSH como ${usuario} (medí: ssh -p 2222 ${usuario}@127.0.0.1). Revisa el usuario y la contraseña"
+    fi
+    return
+  fi
+  si "Entraste por SSH como ${usuario}"
+
+  ruta=$(renglon RUTA)
+  via=$(campo_ruta "${ruta}" via); dev=$(campo_ruta "${ruta}" dev); proto=$(campo_ruta "${ruta}" proto)
+  ifaz=$(renglon IFAZ)
+  ifaz_estado=$(printf '%s\n' "${ifaz}" | awk '{print $2}')
+  ifaz_ip=$(printf '%s\n' "${ifaz}" | awk '{print $3}')
+  dns=$(renglon DNS)
+
+  # 1.2 · La interfaz regresó
+  if [ "${ifaz_estado}" = "UP" ] && [ -n "${ifaz_ip}" ]; then
+    si "La interfaz ${dev:-?} está arriba y con dirección IPv4 (medí: ip -br -4 a, dice «${ifaz_estado} ${ifaz_ip}»)"
+  else
+    no "La interfaz no está arriba con dirección (medí: ip -br -4 a, dice «${ifaz:-nada}»). Desde la consola: sudo ip link set <tu-interfaz> up (paso 3)"
+  fi
+
+  # 1.3 · La configuración que pide la lección
+  if [ "${ifaz_ip}" = "10.0.2.15/24" ]; then
+    si "La dirección es 10.0.2.15/24 (medí: ip -br -4 a)"
+  else
+    no "La dirección es «${ifaz_ip:-ninguna}», no 10.0.2.15/24 (medí: ip -br -4 a). Corrige addresses en el archivo de netplan y pruébalo con sudo netplan try (pasos 4 y 5)"
+  fi
+  if [ -z "${ruta}" ]; then
+    no "No hay ruta default: el servidor no sabe por dónde salir (medí: ip route show default). Revisa routes en el archivo de netplan (paso 4)"
+  else
+    if [ "${via}" = "10.0.2.2" ]; then
+      si "La puerta de enlace es 10.0.2.2 (medí: ip route show default)"
+    else
+      no "La puerta de enlace es «${via:-?}», no 10.0.2.2 (medí: ip route show default). Corrige via en el archivo de netplan (paso 4)"
+    fi
+    if [ "${proto}" = "static" ]; then
+      si "La ruta es fija, ya no viene de DHCP (medí: ip route show default, dice proto static)"
+    else
+      no "La ruta dice «proto ${proto:-?}», no static: todavía viene de DHCP (medí: ip route show default). Pon dhcp4: false y prueba con sudo netplan try (paso 4)"
+    fi
+  fi
+  if printf ' %s ' "${dns}" | grep -q ' 1\.1\.1\.1 ' && printf ' %s ' "${dns}" | grep -q ' 9\.9\.9\.9 '; then
+    si "El DNS de tu interfaz incluye 1.1.1.1 y 9.9.9.9 (medí: resolvectl dns)"
+  else
+    no "El DNS de tu interfaz no incluye 1.1.1.1 y 9.9.9.9 (medí: resolvectl dns, dice «${dns:-nada}»). Revisa nameservers en el archivo de netplan (paso 4)"
+  fi
+  if [ "$(renglon NOMBRE)" = "si" ]; then
+    si "El servidor encuentra ubuntu.com por su nombre (medí: getent hosts ubuntu.com)"
+  else
+    no "El servidor no encuentra ubuntu.com por su nombre (medí: getent hosts ubuntu.com). Revisa el DNS y la puerta de enlace"
+  fi
+
+  # 1.1 · Lo que leíste coincide con la máquina
+  if [ "$(renglon MIRED)" != "si" ]; then
+    no "No encontré ~/mi-red.txt (medí: que exista y se pueda leer). Créalo como en el paso 1"
+    return
+  fi
+  mi_if=$(printf '%s\n' "${ADENTRO}" | awk '$1=="MI" && tolower($2)=="interfaz"{print $3; exit}')
+  mi_ip=$(printf '%s\n' "${ADENTRO}" | awk '$1=="MI" && tolower($2)=="ip"{print $3; exit}')
+  mi_puerta=$(printf '%s\n' "${ADENTRO}" | awk '$1=="MI" && tolower($2)=="puerta"{print $3; exit}')
+  if [ -n "${mi_if}" ] && [ "${mi_if}" = "${dev}" ]; then
+    si "Tu ~/mi-red.txt dice la interfaz correcta: ${mi_if}"
+  else
+    no "Tu ~/mi-red.txt dice «interfaz ${mi_if:-nada}» y la máquina usa «${dev:-?}» (medí: ip route show default). Vuelve a leer el paso 1"
+  fi
+  if [ -n "${mi_ip}" ] && { [ "${mi_ip}" = "${ifaz_ip}" ] || [ "${mi_ip}" = "${ifaz_ip%/*}" ]; }; then
+    si "Tu ~/mi-red.txt dice la dirección correcta: ${mi_ip}"
+  else
+    no "Tu ~/mi-red.txt dice «ip ${mi_ip:-nada}» y la máquina tiene «${ifaz_ip:-nada}» (medí: ip -br -4 a). Vuelve a leer el paso 1"
+  fi
+  if [ -n "${mi_puerta}" ] && [ "${mi_puerta}" = "${via}" ]; then
+    si "Tu ~/mi-red.txt dice la puerta correcta: ${mi_puerta}"
+  else
+    no "Tu ~/mi-red.txt dice «puerta ${mi_puerta:-nada}» y la máquina usa «${via:-?}» (medí: ip route show default). Vuelve a leer el paso 1"
+  fi
+}
+
 case "${1:-}" in
-  00) shift; verifica_00 "$@" ;;
-  *) echo "Uso: bash verifica 00 tu-usuario"; exit 2 ;;
+  00) leccion=00; siguiente=01; shift; verifica_00 "$@" ;;
+  01) leccion=01; siguiente=02; shift; verifica_01 "$@" ;;
+  *) echo "Uso: bash verifica 00 tu-usuario   o   bash verifica 01 tu-usuario"; exit 2 ;;
 esac
 
 echo
 if [ "${falta}" -eq 0 ]; then
-  echo "Lección 00: todo en verde. Deja la máquina virtual como está: la lección 01 empieza desde aquí."
+  echo "Lección ${leccion}: todo en verde. Deja la máquina virtual como está: la lección ${siguiente} empieza desde aquí."
   exit 0
 fi
-echo "Lección 00: te falta lo que está en rojo. Corrígelo y vuelve a correr bash verifica 00 ${1:-tu-usuario}"
+echo "Lección ${leccion}: te falta lo que está en rojo. Corrígelo y vuelve a correr bash verifica ${leccion} ${1:-tu-usuario}"
 exit 1

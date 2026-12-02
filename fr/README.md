@@ -35,8 +35,9 @@ sur une machine qui compte.
 ## Les leçons
 
 Elles se suivent dans l'ordre : chacune part de ce que la précédente a laissé. Commence par la
-[00 · Ton serveur d'entraînement](00-tu-servidor-de-practica.md), qui prépare ta machine virtuelle. Les autres sont
-publiées ici au fur et à mesure qu'elles sont testées ; le programme complet est sur la page du cours.
+[00 · Ton serveur d'entraînement](00-tu-servidor-de-practica.md), qui prépare ta machine virtuelle, et poursuis avec la
+[01 · Le premier jour : le réseau](01-el-primer-dia-red.md). Les autres sont publiées ici au fur et à mesure qu'elles sont testées ; le programme complet est sur la page du
+cours.
 
 ## Licence
 

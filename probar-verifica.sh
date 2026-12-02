@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# probar-verifica.sh — comprueba que bash verifica 00 dice verde cuando todo está bien
+# probar-verifica.sh — comprueba que bash verifica 00 y 01 dicen verde cuando todo está bien
 # y rojo en cada cosa que puede faltar. No necesita VirtualBox: pone un VBoxManage y
 # un ssh de mentira al frente de la ruta de comandos, y un servidor que saluda como
 # SSH en un puerto libre. Si un caso que debe salir rojo sale verde, la prueba falla:
@@ -104,7 +104,43 @@ PRUEBA-NO"
 caso "prueba.txt sigue"          1 "sigue ahí"                              "${bueno_info}" "SISTEMA ubuntu 26.04
 PRUEBA-SIGUE"
 
+# --- Lección 01 ---------------------------------------------------------------------
+info01="${bueno_info}
+SnapshotName-1=\"antes-de-red\""
+adentro01() {  # adentro01 [sed sobre la salida buena]
+  printf '%s\n' 'ENTRE si' \
+    'RUTA default via 10.0.2.2 dev enp0s8 proto static' \
+    'IFAZ enp0s8           UP             10.0.2.15/24' \
+    'DNS Link 2 (enp0s8): 1.1.1.1 9.9.9.9 fd17:625c:f037:2::3' \
+    'NOMBRE si' 'MIRED si' 'MI interfaz enp0s8' 'MI ip 10.0.2.15/24' 'MI puerta 10.0.2.2' | sed "${1:-}"
+}
+ARGUMENTOS_CASO="01 alumna" caso "01 todo bien"            0 "Lección 01: todo en verde"          "${info01}" "$(adentro01)"
+ARGUMENTOS_CASO="01 alumna" caso "01 líneas de Windows"    0 "Lección 01: todo en verde"          "$(printf '%s\n' "${info01}" | sed 's/$/\r/')" "$(adentro01 's/$/\r/')"
+ARGUMENTOS_CASO="01 alumna" caso "01 ip sin prefijo en mi-red" 0 "dirección correcta: 10.0.2.15"   "${info01}" "$(adentro01 's#^MI ip 10.0.2.15/24#MI ip 10.0.2.15#')"
+ARGUMENTOS_CASO="01 alumna" caso "01 sin antes-de-red"     1 "No existe la instantánea «antes-de-red»" "${bueno_info}" "$(adentro01)"
+ARGUMENTOS_CASO="01 alumna" caso "01 cable desconectado"   1 "desconectado"                       "$(printf '%s\n' "${info01}" | sed 's/^cableconnected1="on"/cableconnected1="off"/')" "$(adentro01)"
+ARGUMENTOS_CASO="01 alumna" caso "01 todavía DHCP"         1 "todavía viene de DHCP"              "${info01}" "$(adentro01 's/proto static/proto dhcp src 10.0.2.15 metric 100/')"
+ARGUMENTOS_CASO="01 alumna" caso "01 puerta equivocada"    1 "no 10.0.2.2"                        "${info01}" "$(adentro01 's/via 10.0.2.2/via 10.0.2.9/')"
+ARGUMENTOS_CASO="01 alumna" caso "01 dirección equivocada" 1 "no 10.0.2.15/24"                    "${info01}" "$(adentro01 's#^IFAZ \(.*\)10.0.2.15/24#IFAZ \110.0.2.99/24#')"
+ARGUMENTOS_CASO="01 alumna" caso "01 DNS sin cambiar"      1 "no incluye 1.1.1.1 y 9.9.9.9"       "${info01}" "$(adentro01 's/1.1.1.1 9.9.9.9/10.0.2.3/')"
+ARGUMENTOS_CASO="01 alumna" caso "01 DNS a medias"         1 "no incluye 1.1.1.1 y 9.9.9.9"       "${info01}" "$(adentro01 's/ 9.9.9.9//')"
+ARGUMENTOS_CASO="01 alumna" caso "01 no resuelve nombres"  1 "no encuentra ubuntu.com"            "${info01}" "$(adentro01 's/^NOMBRE si/NOMBRE no/')"
+ARGUMENTOS_CASO="01 alumna" caso "01 interfaz abajo"       1 "La interfaz no está arriba"         "${info01}" "$(adentro01 's/^RUTA .*/RUTA /;s/^IFAZ .*/IFAZ enp0s8           DOWN/')"
+ARGUMENTOS_CASO="01 alumna" caso "01 sin ruta default"     1 "No hay ruta default"                "${info01}" "$(adentro01 's/^RUTA .*/RUTA /')"
+ARGUMENTOS_CASO="01 alumna" caso "01 sin mi-red"           1 "No encontré ~/mi-red.txt"           "${info01}" "$(adentro01 's/^MIRED si/MIRED no/;/^MI /d')"
+ARGUMENTOS_CASO="01 alumna" caso "01 mi-red con otra puerta" 1 "dice «puerta 10.0.2.3»"           "${info01}" "$(adentro01 's/^MI puerta .*/MI puerta 10.0.2.3/')"
+ARGUMENTOS_CASO="01 alumna" caso "01 mi-red con otra interfaz" 1 "dice «interfaz enp0s3»"         "${info01}" "$(adentro01 's/^MI interfaz .*/MI interfaz enp0s3/')"
+ARGUMENTOS_CASO="01 alumna" caso "01 no entra por SSH"     1 "No pude entrar por SSH"             "${info01}" "Permission denied (publickey,password)."
+ARGUMENTOS_CASO="01" caso "01 sin usuario"                 2 "Uso: bash verifica 01 tu-usuario"   "${info01}" "$(adentro01)"
+ARGUMENTOS_CASO="01 alumna" caso "01 ruta fija con metric"  0 "Lección 01: todo en verde"          "${info01}" "$(adentro01 's/proto static/proto static metric 100/')"
+ARGUMENTOS_CASO="01 alumna" caso "01 mi-red con mayúsculas y espacios" 0 "Lección 01: todo en verde" "${info01}" "$(adentro01 's/^MI interfaz/MI   Interfaz/;s/^MI puerta/MI PUERTA /')"
+ARGUMENTOS_CASO="01 alumna" caso "01 otra interfaz (ens18)" 0 "Lección 01: todo en verde"        "${info01}" "$(adentro01 's/enp0s8/ens18/g')"
+PUERTO_CASO="2222;id" ARGUMENTOS_CASO="01 alumna" \
+caso "puerto de prueba no numérico"                        2 "no es un número"                    "${info01}" "$(adentro01)"
+PUERTO_CASO="${cerrado}" ARGUMENTOS_CASO="01 alumna" \
+caso "01 SSH no contesta"                                  1 "no contesta un servidor de SSH"     "${info01}" "$(adentro01)"
+
 echo
 echo "Casos: ${casos} · fallaron: ${fallas}"
-[ "${casos}" -ge 18 ] || { echo "❌ Se corrieron menos casos de los esperados: la prueba no midió todo."; exit 1; }
+[ "${casos}" -ge 41 ] || { echo "❌ Se corrieron menos casos de los esperados: la prueba no midió todo."; exit 1; }
 exit $(( fallas > 0 ? 1 : 0 ))

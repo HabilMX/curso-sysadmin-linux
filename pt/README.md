@@ -33,8 +33,8 @@ em uma máquina que importe.
 ## As lições
 
 Seguem em ordem: cada uma parte do que a anterior deixou. Comece pela
-[00 · Servidor de prática](00-tu-servidor-de-practica.md), que deixa a máquina virtual pronta. As demais são
-publicadas aqui conforme forem testadas; o programa completo está na página do curso.
+[00 · Servidor de prática](00-tu-servidor-de-practica.md), que deixa a máquina virtual pronta, e siga com a
+[01 · O primeiro dia: rede](01-el-primer-dia-red.md). As demais são publicadas aqui conforme forem testadas; o programa completo está na página do curso.
 
 ## Licença
 

@@ -34,8 +34,8 @@ is practiced on a machine that matters.
 ## The lessons
 
 They go in order: each one starts from what the previous one left. Start with
-[00 · Your practice server](00-tu-servidor-de-practica.md), which gets your virtual machine ready. The rest are
-published here as they are tested; the full syllabus is on the course page.
+[00 · Your practice server](00-tu-servidor-de-practica.md), which gets your virtual machine ready, and go on with
+[01 · The first day: network](01-el-primer-dia-red.md). The rest are published here as they are tested; the full syllabus is on the course page.
 
 ## License
 

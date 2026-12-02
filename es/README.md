@@ -32,8 +32,9 @@ máquina que importe.
 ## Las lecciones
 
 Se hacen en orden: cada una parte de lo que dejó la anterior. Empieza por la
-[00 · Tu servidor de práctica](00-tu-servidor-de-practica.md), que deja lista tu máquina virtual. Las demás se
-publican aquí conforme quedan probadas; el temario completo está en la página del curso.
+[00 · Tu servidor de práctica](00-tu-servidor-de-practica.md), que deja lista tu máquina virtual, y sigue con la
+[01 · El primer día: red](01-el-primer-dia-red.md). Las demás se publican aquí conforme quedan probadas; el temario
+completo está en la página del curso.
 
 ## Licencia
 
