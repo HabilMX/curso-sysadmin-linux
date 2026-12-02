@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# verifica — revisa el ESTADO de tu servidor de práctica y te dice qué falta.
+# Corre en TU COMPUTADORA, no dentro de la máquina virtual. Uso:
+#
+#   bash verifica 00 tu-usuario
+#
+# Solo lee: no crea, no borra y no cambia nada, ni en tu computadora ni en la máquina
+# virtual. Para mirar adentro entra una vez por SSH (te pide tu contraseña) y lee dos
+# cosas: qué sistema es y si existe ~/prueba.txt.
+# No califica tus predicciones ni tu repaso: esos los comparas tú con «Compara tus
+# respuestas» de la lección.
+#
+# Medido en una Mac con Apple silicon. En Linux y en Windows (Git Bash) está sin medir.
+set -uo pipefail
+
+VM="servidor"
+# El puerto lo fija la lección (2222). Solo la prueba automática del guion lo cambia,
+# para no chocar con una máquina virtual que esté corriendo de verdad.
+PUERTO="${VERIFICA_PUERTO_PRUEBA:-2222}"
+falta=0
+si() { echo "✅ ${1}"; }
+no() { echo "❌ ${1}"; falta=1; }
+
+# VBoxManage puede no estar en la ruta de comandos (en la Mac, medido el 21-nov-2026).
+buscar_vboxmanage() {
+  if command -v VBoxManage >/dev/null 2>&1; then
+    command -v VBoxManage
+  elif [ -x /Applications/VirtualBox.app/Contents/MacOS/VBoxManage ]; then
+    echo /Applications/VirtualBox.app/Contents/MacOS/VBoxManage
+  elif [ -x "${PROGRAMFILES:-/c/Program Files}/Oracle/VirtualBox/VBoxManage.exe" ]; then
+    echo "${PROGRAMFILES:-/c/Program Files}/Oracle/VirtualBox/VBoxManage.exe"   # Windows con Git Bash (sin medir)
+  else
+    return 1
+  fi
+}
+
+# Lee un valor de «VBoxManage showvminfo --machinereadable»: clave="valor".
+valor() { printf '%s\n' "${INFO}" | sed -n "s/^${1}=\"\{0,1\}\([^\"]*\)\"\{0,1\}$/\1/p" | head -n 1; }
+
+verifica_00() {
+  local usuario="${1:-}" vbm estado nic cable reglas snaps actual saludo adentro version
+
+  if [ -z "${usuario}" ]; then
+    echo "Uso: bash verifica 00 tu-usuario   (el usuario que creaste en el paso 3, por ejemplo alumna)"
+    exit 2
+  fi
+
+  # --- 0.1 · VirtualBox y la máquina virtual --------------------------------------
+  if ! vbm=$(buscar_vboxmanage); then
+    no "No encontré VBoxManage (medí: la ruta de comandos y /Applications/VirtualBox.app). ¿Instalaste VirtualBox 7.2? Paso 1"
+    echo; echo "Me detengo aquí: sin VBoxManage no puedo revisar lo demás."; exit 1
+  fi
+  si "VirtualBox está instalado (medí: encontré ${vbm})"
+
+  # En Windows las líneas terminan en \r\n: se quita el \r para leerlas igual que en Mac y Linux.
+  if ! INFO=$("${vbm}" showvminfo "${VM}" --machinereadable 2>/dev/null | tr -d '\r'); then
+    no "No existe una máquina virtual llamada «${VM}» (medí: VBoxManage showvminfo ${VM}). Revisa el nombre en el paso 2"
+    echo; echo "Me detengo aquí: sin la máquina virtual no puedo revisar lo demás."; exit 1
+  fi
+  si "La máquina virtual «${VM}» existe (medí: VBoxManage showvminfo ${VM})"
+
+  nic=$(valor nic1)
+  if [ "${nic}" = "nat" ]; then
+    si "El adaptador 1 está en NAT (medí: nic1)"
+  else
+    no "El adaptador 1 dice «${nic:-nada}», no NAT (medí: nic1). En Red → Adaptador 1, elige NAT (paso 2)"
+  fi
+
+  # Una regla de reenvío se ve así: Forwarding(0)="guestssh,tcp,127.0.0.1,2222,,22"
+  reglas=$(printf '%s\n' "${INFO}" | grep '^Forwarding(' | sed 's/^Forwarding([0-9]*)="\(.*\)"$/\1/' \
+    | awk -F, '$2=="tcp" && $3=="127.0.0.1" && $4=="2222" && $6=="22"')
+  if [ -n "${reglas}" ]; then
+    si "El puerto 2222 de tu computadora, solo desde 127.0.0.1, va al 22 de la máquina virtual (medí: las reglas Forwarding)"
+  else
+    no "No encontré el reenvío de 127.0.0.1:2222 al 22 (medí: las reglas Forwarding). Apaga la máquina virtual y repite el comando del paso 2"
+  fi
+
+  estado=$(valor VMState)
+  if [ "${estado}" = "running" ]; then
+    si "La máquina virtual está encendida (medí: VMState)"
+  else
+    no "La máquina virtual está «${estado:-?}», no encendida (medí: VMState). Arráncala con: ${vbm} startvm ${VM} --type gui"
+  fi
+
+  # --- 0.2 · La red quedó conectada otra vez --------------------------------------
+  cable=$(valor cableconnected1)
+  if [ "${cable}" = "on" ]; then
+    si "El cable de red virtual está conectado (medí: cableconnected1)"
+  else
+    no "El cable de red virtual está desconectado (medí: cableconnected1). Vuelve a conectarlo como en el paso 5: setlinkstate1 on"
+  fi
+
+  # --- 0.2 · La instantánea limpia ----------------------------------------------
+  snaps=$(printf '%s\n' "${INFO}" | sed -n 's/^SnapshotName[-0-9]*="\(.*\)"$/\1/p')
+  if printf '%s\n' "${snaps}" | grep -qx 'limpia'; then
+    si "Existe la instantánea «limpia» (medí: las instantáneas de ${VM})"
+  else
+    no "No existe la instantánea «limpia» (medí: las instantáneas de ${VM}). Tómala como en el paso 6"
+  fi
+  actual=$(valor CurrentSnapshotName)
+  if [ -n "${actual}" ]; then
+    si "Estás trabajando a partir de la instantánea «${actual}» (medí: CurrentSnapshotName)"
+  fi
+
+  # --- 0.1 · La puerta de SSH --------------------------------------------------
+  saludo=""
+  if [ "${estado}" = "running" ] && [ "${cable}" = "on" ]; then
+    saludo=$("${BASH:-bash}" -c 'exec 3<>/dev/tcp/127.0.0.1/'"${PUERTO}"' && IFS= read -r -t 5 l <&3 && printf "%s" "$l"' 2>/dev/null)
+  fi
+  case "${saludo}" in
+    SSH-2.0-*) si "En 127.0.0.1:2222 contesta un servidor de SSH (medí: su saludo, «${saludo%$'\r'}»)" ;;
+    *) no "En 127.0.0.1:2222 no contesta un servidor de SSH (medí: abrí la conexión y esperé su saludo 5 segundos). Mira la tabla «Si no entra» del paso 4"
+       echo; echo "Me detengo aquí: sin SSH no puedo mirar adentro."; exit 1 ;;
+  esac
+
+  # Para no escribir nada en tu computadora: solo se entra si tu computadora ya conoce la huella
+  # del servidor (la aceptaste con «yes» en el paso 4). Así ssh no agrega ni cambia nada en
+  # ~/.ssh/known_hosts (StrictHostKeyChecking=yes y UpdateHostKeys=no).
+  if ! ssh-keygen -F "[127.0.0.1]:${PUERTO}" >/dev/null 2>&1; then
+    no "Tu computadora todavía no conoce la huella de tu servidor (medí: ssh-keygen -F \"[127.0.0.1]:2222\"). Entra una vez a mano como en el paso 4, contesta yes, sal con exit y vuelve a correr el verifica"
+    return
+  fi
+  echo
+  echo "Ahora entro una vez por SSH para mirar adentro. Escribe la contraseña de ${usuario}:"
+  adentro=$(ssh -o ConnectTimeout=5 -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -p "${PUERTO}" "${usuario}@127.0.0.1" \
+    '. /etc/os-release; echo "SISTEMA ${ID} ${VERSION_ID}"; if [ -e ~/prueba.txt ]; then echo PRUEBA-SIGUE; else echo PRUEBA-NO; fi' 2>&1 | tr -d '\r')
+  if ! printf '%s\n' "${adentro}" | grep -q '^SISTEMA ' \
+     && printf '%s\n' "${adentro}" | grep -q 'IDENTIFICATION HAS CHANGED'; then
+    no "SSH no te dejó entrar porque la huella del servidor cambió (medí: el aviso de ssh). Mira la fila «REMOTE HOST IDENTIFICATION HAS CHANGED» de «¿No te corre?»"
+  elif ! printf '%s\n' "${adentro}" | grep -q '^SISTEMA '; then
+    no "No pude entrar por SSH como ${usuario} (medí: ssh -p 2222 ${usuario}@127.0.0.1). Revisa el usuario y la contraseña; la tabla «Si no entra» del paso 4"
+  else
+    si "Entraste por SSH como ${usuario} (medí: ssh -p 2222 ${usuario}@127.0.0.1)"
+    version=$(printf '%s\n' "${adentro}" | sed -n 's/^SISTEMA //p')
+    if [ "${version}" = "ubuntu 26.04" ]; then
+      si "Es Ubuntu 26.04 (medí: ID y VERSION_ID en /etc/os-release)"
+    else
+      no "No es Ubuntu 26.04: /etc/os-release dice «${version:-nada}». Paso 1: la imagen de Ubuntu Server 26.04"
+    fi
+    if printf '%s\n' "${adentro}" | grep -qx 'PRUEBA-NO'; then
+      si "~/prueba.txt no existe (medí: que no esté). Solo veo el estado de hoy: que lo creaste y lo regresaste con «limpia» lo compruebas tú"
+    else
+      no "~/prueba.txt sigue ahí (medí: que exista). Regresa a «limpia» como en el paso 6"
+    fi
+  fi
+}
+
+case "${1:-}" in
+  00) shift; verifica_00 "$@" ;;
+  *) echo "Uso: bash verifica 00 tu-usuario"; exit 2 ;;
+esac
+
+echo
+if [ "${falta}" -eq 0 ]; then
+  echo "Lección 00: todo en verde. Deja la máquina virtual como está: la lección 01 empieza desde aquí."
+  exit 0
+fi
+echo "Lección 00: te falta lo que está en rojo. Corrígelo y vuelve a correr bash verifica 00 ${1:-tu-usuario}"
+exit 1
