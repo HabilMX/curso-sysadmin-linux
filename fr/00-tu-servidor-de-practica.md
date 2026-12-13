@@ -591,4 +591,4 @@ Règles du cours, sans source externe :
 Chez Hábil, nous exploitons et modernisons l'infrastructure où tournent des systèmes qui ne peuvent pas tomber en
 panne : serveurs, réseaux, sauvegardes et déploiements, avec la même discipline que cette leçon —une sortie de secours
 avant chaque changement— appliquée à la production. Si ton équipe a des serveurs que personne n'ose toucher,
-parlons-en : la première conversation est sans frais. https://www.habil.mx/fr/
+parlons-en : le premier échange est sans frais. https://www.habil.mx/fr/

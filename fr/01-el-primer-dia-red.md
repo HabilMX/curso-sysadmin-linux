@@ -650,5 +650,5 @@ Règles du cours, sans source externe :
 Chez Hábil, nous exploitons et modernisons l'infrastructure où tournent des systèmes qui ne peuvent pas tomber en
 panne : serveurs, réseaux, sauvegardes et déploiements. Chaque changement de réseau en production, nous le faisons
 comme dans cette leçon : lu avant, essayé avec un filet de sécurité et vérifié sur la machine, pas dans le message de
-la commande. Si ton équipe a des serveurs que personne n'ose toucher, parlons-en : la première conversation est sans
+la commande. Si ton équipe a des serveurs que personne n'ose toucher, parlons-en : le premier échange est sans
 frais. https://www.habil.mx/fr/
